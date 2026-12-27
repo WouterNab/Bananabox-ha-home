@@ -119,7 +119,9 @@ async def test_photos(hass, entry, hass_client, hass_client_no_auth, hass_ws_cli
     shown = await client.get(f"{url}/{photo}")
     assert await shown.read() == JPEG
     assert shown.headers["Content-Type"] == "image/jpeg"
-    assert (await client.get(f"{url}/..%2F..%2Fsecrets.yaml")).status == 404
+    assert (await client.get(f"{url}/..%2F..%2Fsecrets.yaml")).status in (400, 404)
+    assert (await client.get(f"{url}/secrets.yaml")).status == 404
+    assert (await client.get(f"{url}/{'0' * 32}")).status == 404
     websocket = await hass_ws_client(hass)
     signed = await send(websocket, {"type": "auth/sign_path", "path": f"{url}/{photo}"})
     assert (await stranger.get(signed["result"]["path"])).status == 200
