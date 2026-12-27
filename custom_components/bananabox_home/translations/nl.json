@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Bananabox Huis",
+        "description": "Er komt een pagina Bananabox Huis in de zijbalk. Iedereen die mag inloggen in deze Home Assistant kan de gegevens daar bekijken en wijzigen."
+      }
+    }
+  }
+}

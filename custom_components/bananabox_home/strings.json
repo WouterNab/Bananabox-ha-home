@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Bananabox Huis",
+        "description": "This adds a Bananabox Huis page to the sidebar. Everyone who can log in to this Home Assistant can view and change the data there."
+      }
+    }
+  }
+}
