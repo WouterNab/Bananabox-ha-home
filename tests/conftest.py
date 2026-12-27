@@ -28,3 +28,8 @@ async def entry(hass: HomeAssistant) -> MockConfigEntry:
     assert await hass.config_entries.async_setup(config_entry.entry_id)
     await hass.async_block_till_done()
     return config_entry
+
+
+@pytest.fixture
+def mock_bluetooth_adapters() -> None:
+    """Bluetooth speelt hier geen rol; de testhulp kan er wel op stuklopen."""
