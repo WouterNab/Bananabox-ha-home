@@ -39,6 +39,16 @@ call("/api/onboarding/integration", {"client_id": f"{HA}/", "redirect_uri": f"{H
 flow = call("/api/config/config_entries/flow", {"handler": "bananabox_home"}, token)
 print("toevoegen:", call(f"/api/config/config_entries/flow/{flow['flow_id']}", {}, token)["type"])
 
+# Het icoon komt uit onze eigen map "brand", ook in de Marketplace.
+for path in ("integration", "marketplace"):
+    request = urllib.request.Request(
+        f"{HA}/api/brands/{path}/bananabox_home/icon.png", headers={"Authorization": f"Bearer {token}"}
+    )
+    with urllib.request.urlopen(request) as answer, open("custom_components/bananabox_home/brand/icon.png", "rb") as own:
+        same = answer.read() == own.read()
+        print("icoon", path, same, answer.headers.get("Cache-Control"))
+        assert same, path
+
 saved = {**tokens, "hassUrl": HA, "clientId": f"{HA}/", "expires": int(time.time() * 1000) + 1_700_000}
 with sync_playwright() as p:
     browser = p.chromium.launch()
