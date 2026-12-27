@@ -1,40 +1,50 @@
 # Bananabox Huis
 
+[Nederlands](README.nl.md)
+
 <img src="custom_components/bananabox_home/brand/icon.png" width="96" alt="">
 
-Een pagina in Home Assistant met de maten van je huis: kamers, muren, deuren, ramen,
-lichtknoppen, stopcontacten, verwarmingen, meubels, verf en behang.
+*Huis* is Dutch for *house*. This Home Assistant integration adds a page with the measurements of
+your home: rooms, walls, doors, windows, light switches, sockets, radiators, furniture, paint and
+wallpaper. Available in English and Dutch.
 
-- **Past het?** Vul in de winkel de maten van een meubel in en zie of het past.
-  Verwarmingen, draaiende deuren en lichtknoppen tellen mee.
-- **Kamer** Meubels en verwarmingen op maat, met foto en notitie.
-- **Muren** Per muur wat waar zit, welke verf of welk behang erop zit en hoeveel je nodig hebt.
-- **Zoeken** Door het hele huis, bijvoorbeeld op kleurcode.
+- **Does it fit?** Enter the size of a piece of furniture while you are in the shop and see whether
+  it fits. Radiators, door swings and light switches are taken into account.
+- **Room** Furniture and radiators to scale, with a photo and a note.
+- **Walls** What is where on each wall, which paint or wallpaper is on it and how much you need.
+- **Search** Through the whole house, for example by colour code.
 
-## Installeren
+## Installation
 
-Nodig: Home Assistant 2026.12 of nieuwer. Maak eerst een back-up.
+Requires Home Assistant 2026.12 or newer. Make a backup first.
 
-1. Ga naar **Instellingen → Marketplace → Toevoegen via link** en plak
-   `https://github.com/WouterNab/bananabox-ha-home`, soort **Integratie**.
-2. Installeer **Bananabox Huis** en start Home Assistant opnieuw op.
-3. Ga naar **Instellingen → Apparaten & diensten → Integratie toevoegen** en kies
-   **Bananabox Huis**. De pagina staat daarna in de zijbalk.
+1. Go to **Settings → Marketplace → Add from link** and paste
+   `https://github.com/WouterNab/bananabox-ha-home`, type **Integration**.
+2. Install **Bananabox Huis** and restart Home Assistant.
+3. Go to **Settings → Devices & services → Add integration** and choose **Bananabox Huis**.
+   The page then appears in the sidebar.
 
-Zonder Marketplace: kopieer de map `custom_components/bananabox_home` naar
-`custom_components` in je Home Assistant-map en ga verder bij stap 3 na een herstart.
+Without the Marketplace: copy `custom_components/bananabox_home` to `custom_components` in your
+Home Assistant folder, restart, and continue with step 3.
 
-## Waar staan je gegevens?
+## Where is my data?
 
-Alleen in je eigen Home Assistant, en dus ook in de back-up daarvan:
+Only in your own Home Assistant, and therefore in its backups:
 
-- de maten in `.storage/bananabox_home`
-- de foto's in `bananabox_home/fotos`
+- measurements in `.storage/bananabox_home`
+- photos in `bananabox_home/fotos`
 
-Iedereen die mag inloggen in Home Assistant kan ze bekijken en wijzigen. Foto's worden op je
-telefoon verkleind; de locatie die in een foto kan zitten, gaat daarbij verloren.
-De integratie verwijderen laat de gegevens staan.
+Everyone who can log in to your Home Assistant can view and change the data. Photos are resized on
+your phone before uploading, which also removes any location stored in them. Removing the
+integration leaves the data in place.
 
-## Nog niet mogelijk
+## Languages
 
-Schuine wanden en L-vormige kamers. Verdeel zo'n kamer voorlopig in rechthoeken.
+The page follows the language of your Home Assistant profile and falls back to English. To add a
+language, copy `custom_components/bananabox_home/frontend/lang/en.json` to, for example, `de.json`,
+translate the texts and open a pull request. Leave anything in `{braces}` unchanged.
+
+## Not supported yet
+
+- Sloped walls and L-shaped rooms. Split such a room into rectangles for now.
+- Inches. All sizes are in centimetres.

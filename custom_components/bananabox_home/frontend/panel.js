@@ -6,21 +6,36 @@ import {
 
 const DOMAIN = "bananabox_home";
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const nl = (n, d = 1) => n.toLocaleString("nl-NL", { maximumFractionDigits: d });
-const cm = (n) => (n >= 100 ? `${nl(n / 100, 2)} m` : `${nl(n, 0)} cm`);
+
+// Teksten staan in lang/<taal>.json; ontbreekt een taal, dan wordt het Engels.
+let language = "en";
+let texts = {};
+const t = (key, values = {}) => (texts[key] ?? key).replace(/\{(\w+)\}/g, (_, name) => values[name] ?? "");
+async function loadLanguage(wanted) {
+  for (const code of [wanted, String(wanted).split("-")[0], "en"]) {
+    if (!/^[a-zA-Z-]{2,10}$/.test(code)) continue;
+    const answer = await fetch(new URL(`./lang/${code}.json`, import.meta.url)).catch(() => null);
+    if (!answer?.ok) continue;
+    texts = await answer.json();
+    language = code;
+    return;
+  }
+}
+const num = (n, d = 1) => n.toLocaleString(language, { maximumFractionDigits: d });
+const cm = (n) => (n >= 100 ? `${num(n / 100, 2)} m` : `${num(n, 0)} cm`);
 const copy = (o) => JSON.parse(JSON.stringify(o));
+const names = (list) => list.map((o) => low(o.name)).join(t("and"));
 const low = (s) => esc(String(s).toLowerCase());
 
 const PARTS = {
-  raam: { label: "Raam", color: "#9fd3e6", w: 100, lo: 90, hi: 210 },
-  deur: { label: "Deur", color: "#ffffff", w: 83, lo: 0, hi: 211 },
-  knop: { label: "Lichtknop", color: "#ffd84d", w: 8, lo: 101, hi: 109 },
-  stop: { label: "Stopcontact", color: "#ffffff", w: 8, lo: 26, hi: 34 },
-  tv: { label: "Tv-aansluiting", color: "#c9b6f2", w: 8, lo: 26, hi: 34 },
+  raam: { color: "#9fd3e6", w: 100, lo: 90, hi: 210 },
+  deur: { color: "#ffffff", w: 83, lo: 0, hi: 211 },
+  knop: { color: "#ffd84d", w: 8, lo: 101, hi: 109 },
+  stop: { color: "#ffffff", w: 8, lo: 26, hi: 34 },
+  tv: { color: "#c9b6f2", w: 8, lo: 26, hi: 34 },
 };
-const WALL_NAMES = { n: "Muur boven", e: "Muur rechts", s: "Muur onder", w: "Muur links" };
-const PRESETS = [["Tv-meubel", 180, 40, 50], ["Boekenkast", 80, 30, 202], ["Dressoir", 180, 45, 80], ["Bank", 220, 95, 85]];
-const TABS = [["fit", "Past het?"], ["room", "Kamer"], ["wall", "Muren"], ["find", "Zoeken"]];
+const PRESETS = [["tv", 180, 40, 50], ["bookcase", 80, 30, 202], ["sideboard", 180, 45, 80], ["sofa", 220, 95, 85]];
+const TABS = ["fit", "room", "wall", "find"];
 const PLAIN = "#e8e8e4";
 
 const CSS = `
@@ -97,7 +112,7 @@ class BananaboxHuis extends HTMLElement {
     this.root = this.attachShadow({ mode: "open" });
     this.data = null; // { rooms, finishes }
     this.view = { tab: "fit", room: null, wall: "n", item: null, part: null, mode: null, q: "" };
-    this.fit = { name: "Tv-meubel", w: 180, d: 40, h: 50, rep: null, pos: null };
+    this.fit = { name: "", w: 180, d: 40, h: 50, rep: null, pos: null };
     this.pending = new Map(); // kamers die nog bewaard moeten worden
     this.photos = new Map();
     this.drag = null;
@@ -108,6 +123,14 @@ class BananaboxHuis extends HTMLElement {
     const again = this._hass && this._hass.connection !== hass.connection;
     this._hass = hass;
     this.toggleAttribute("dark", !!hass.themes?.darkMode);
+    const wanted = hass.locale?.language ?? hass.language ?? "en";
+    if (wanted !== this.wanted) {
+      this.wanted = wanted;
+      this.ready = loadLanguage(wanted).then(() => {
+        this.fit.name ||= t("preset.tv");
+        this.draw();
+      });
+    }
     if ((first || again) && this.isConnected) this.start();
   }
 
@@ -137,12 +160,12 @@ class BananaboxHuis extends HTMLElement {
 
   async start() {
     if (this._unsub) return;
-    this._unsub = this._hass.connection.subscribeMessage((data) => this.receive(data), { type: `${DOMAIN}/subscribe` });
+    this._unsub = this._hass.connection.subscribeMessage(async (data) => { await this.ready; this.receive(data); }, { type: `${DOMAIN}/subscribe` });
     try {
-      await this._unsub;
+      await Promise.all([this._unsub, this.ready]);
     } catch (err) {
       this._unsub = null;
-      this.$("body").innerHTML = `<p>Bananabox Huis kan de gegevens niet laden: ${esc(err.message || err.code || err)}</p>`;
+      this.$("body").innerHTML = `<p>${t("err.load", { error: esc(err.message || err.code || err) })}</p>`;
     }
   }
 
@@ -231,12 +254,12 @@ class BananaboxHuis extends HTMLElement {
       entry.busy = false;
       if (err.code === "conflict" || err.code === "unknown_finish" || err.code === "invalid_format") {
         this.pending.delete(id);
-        this.toast(err.code === "conflict" ? "Iemand anders heeft deze kamer net gewijzigd. Je laatste wijziging is niet bewaard." : "Deze wijziging kon niet worden bewaard.");
+        this.toast(err.code === "conflict" ? t("err.conflict") : t("err.rejected"));
         this.reload();
       } else {
         entry.dirty = true;
         entry.timer = setTimeout(() => this.saveRoom(id), 5000);
-        this.toast("Geen verbinding. Laat de pagina open, dan wordt het vanzelf opnieuw geprobeerd.");
+        this.toast(t("err.offline"));
       }
     }
   }
@@ -277,7 +300,7 @@ class BananaboxHuis extends HTMLElement {
     canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
     const blob = await new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.85));
     const answer = await this._hass.fetchWithAuth(`/api/${DOMAIN}/photo`, { method: "POST", body: blob });
-    if (!answer.ok) throw new Error((await answer.json().catch(() => ({}))).message || "Uploaden is mislukt");
+    if (!answer.ok) throw new Error(t(answer.status === 413 ? "err.too_big" : "err.upload"));
     return (await answer.json()).id;
   }
 
@@ -296,7 +319,7 @@ class BananaboxHuis extends HTMLElement {
     this.root.innerHTML = `<style>${CSS}</style>
 <header><div class="in"><div class="top"><div class="brand"><button class="menu" id="menu" type="button" aria-label="Menu" ${this._narrow ? "" : "hidden"}><svg viewBox="0 0 24 24" width="24" height="24" style="width:24px;margin:auto"><path fill="currentColor" d="M3 6h18v2H3V6m0 5h18v2H3v-2m0 5h18v2H3v-2Z"/></svg></button><img src="${new URL("./icon.svg", import.meta.url)}" alt=""><h1>Bananabox Huis</h1></div>
 <div class="pick" id="pick"></div></div><nav role="tablist" id="nav"></nav></div></header>
-<main><div class="in" id="body"><p class="s">Laden…</p></div></main><div class="toast" id="toast" role="status" hidden></div>`;
+<main><div class="in" id="body"><p class="s">…</p></div></main><div class="toast" id="toast" role="status" hidden></div>`;
     const root = this.root;
     this.$("menu").onclick = () => this.dispatchEvent(new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true }));
     root.addEventListener("click", (e) => {
@@ -332,19 +355,19 @@ class BananaboxHuis extends HTMLElement {
     const { view: v, room: r } = this;
     const keep = typing ? this.root.activeElement : null;
     show(this.$("pick"), this.data.rooms.length
-      ? `<select id="room" aria-label="Kamer">${this.roomOptions()}</select><button type="button" data-do="new-room" aria-label="Kamer toevoegen">+ Kamer</button>` : "", keep);
-    show(this.$("nav"), r && v.mode !== "new-room" ? TABS.map(([t, l]) => `<button type="button" role="tab" data-do="tab" data-v="${t}" aria-selected="${t === v.tab && !v.mode}">${l}</button>`).join("") : "", keep);
+      ? `<select id="room" aria-label="${t("room.pick")}">${this.roomOptions()}</select><button type="button" data-do="new-room" aria-label="${t("room.add")}">${t("room.add_short")}</button>` : "", keep);
+    show(this.$("nav"), r && v.mode !== "new-room" ? TABS.map((tab) => `<button type="button" role="tab" data-do="tab" data-v="${tab}" aria-selected="${tab === v.tab && !v.mode}">${t(`tab.${tab}`)}</button>`).join("") : "", keep);
     const body = this.$("body");
     body.className = "in";
     let html;
     if (!r || v.mode === "new-room") html = this.newRoom();
     else if (v.mode === "finish") html = this.finishForm();
-    else if (v.tab === "find") html = `<section class="col"><label>Zoek in het hele huis<input id="q" type="search" value="${esc(v.q)}" placeholder="Bijvoorbeeld: babykamer, RAL of stopcontact"></label><ul id="found">${this.found()}</ul></section>`;
+    else if (v.tab === "find") html = `<section class="col"><label>${t("find.label")}<input id="q" type="search" value="${esc(v.q)}" placeholder="${t("find.hint")}"></label><ul id="found">${this.found()}</ul></section>`;
     else {
       const k = v.tab === "fit" ? check(r, v.wall, this.fit) : null;
       if (k) this.fit.pos = k.pos;
       body.className = "in two";
-      html = `<section><div class="cap"><h2>${esc(r.name)}</h2><span class="s">${nl((r.W * r.L) / 1e4)} m² vloer, plafond ${cm(r.H)}</span></div>${this.plan(k)}<p class="s">${v.tab === "fit" ? "Tik op een muur of sleep het nieuwe meubel. Oranje is verwarming, geel een lichtknop, wit een stopcontact." : v.tab === "room" ? "Tik op een meubel om het aan te passen, of sleep het naar de juiste plek." : "Tik op een muur en geef daaronder aan waar alles zit."}</p></section><section class="col">${v.tab === "fit" ? this.fitView(k) : v.tab === "room" ? this.roomView() : this.wallView()}</section>`;
+      html = `<section><div class="cap"><h2>${esc(r.name)}</h2><span class="s">${t("room.summary", { area: num((r.W * r.L) / 1e4), height: cm(r.H) })}</span></div>${this.plan(k)}<p class="s">${v.tab === "fit" ? t("hint.fit") : v.tab === "room" ? t("hint.room") : t("hint.wall")}</p></section><section class="col">${v.tab === "fit" ? this.fitView(k) : v.tab === "room" ? this.roomView() : this.wallView()}</section>`;
     }
     show(body, html, keep);
     this.fillPhotos();
@@ -354,7 +377,7 @@ class BananaboxHuis extends HTMLElement {
     const floors = new Map();
     for (const r of this.data.rooms) {
       const floor = this._hass.floors?.[this._hass.areas?.[r.area_id]?.floor_id];
-      const key = floor?.name ?? "Overig";
+      const key = floor?.name ?? t("floor.other");
       if (!floors.has(key)) floors.set(key, { level: floor?.level ?? 99, rooms: [] });
       floors.get(key).rooms.push(r);
     }
@@ -365,13 +388,13 @@ class BananaboxHuis extends HTMLElement {
 
   newRoom() {
     const used = new Set(this.data.rooms.map((r) => r.area_id));
-    const areas = Object.values(this._hass.areas ?? {}).filter((a) => !used.has(a.area_id)).sort((a, b) => a.name.localeCompare(b.name, "nl"));
-    return `<section class="col" style="max-width:560px"><h2>Kamer toevoegen</h2><p>Meet de kamer op vloerhoogte. Zijn twee muren tegenover elkaar niet even breed, vul dan de kleinste maat in.</p>
-<label>Ruimte uit Home Assistant<select id="nr-area"><option value="">Andere kamer</option>${areas.map((a, i) => `<option value="${esc(a.area_id)}"${i ? "" : " selected"}>${esc(a.name)}</option>`).join("")}</select></label>
-<label id="nr-own" ${areas.length ? "hidden" : ""}>Naam<input id="nr-name" maxlength="60"></label>
-<div class="g3">${this.num("nr-W", "Breedte (cm)", "")}${this.num("nr-L", "Lengte (cm)", "")}${this.num("nr-H", "Plafond (cm)", 260)}</div>
-<p class="s">De breedte zie je op de plattegrond van links naar rechts, de lengte van boven naar beneden. Schuine wanden en L-vormen kunnen nog niet; verdeel zo'n kamer in rechthoeken.</p>
-<div class="g2"><button type="button" class="main" data-do="create-room">Toevoegen</button>${this.data.rooms.length ? `<button type="button" data-do="cancel">Annuleren</button>` : ""}</div></section>`;
+    const areas = Object.values(this._hass.areas ?? {}).filter((a) => !used.has(a.area_id)).sort((a, b) => a.name.localeCompare(b.name, language));
+    return `<section class="col" style="max-width:560px"><h2>${t("room.add")}</h2><p>${t("new.help")}</p>
+<label>${t("new.area")}<select id="nr-area"><option value="">${t("new.other")}</option>${areas.map((a, i) => `<option value="${esc(a.area_id)}"${i ? "" : " selected"}>${esc(a.name)}</option>`).join("")}</select></label>
+<label id="nr-own" ${areas.length ? "hidden" : ""}>${t("name")}<input id="nr-name" maxlength="60"></label>
+<div class="g3">${this.num("nr-W", t("width"), "")}${this.num("nr-L", t("length"), "")}${this.num("nr-H", t("ceiling"), 260)}</div>
+<p class="s">${t("new.note")}</p>
+<div class="g2"><button type="button" class="main" data-do="create-room">${t("add")}</button>${this.data.rooms.length ? `<button type="button" data-do="cancel">${t("cancel")}</button>` : ""}</div></section>`;
   }
 
   num(id, label, value, extra = "") {
@@ -423,7 +446,7 @@ class BananaboxHuis extends HTMLElement {
       h += `<circle cx="${m.x}" cy="${m.y}" r="6" fill="${PARTS[o.t].color}" stroke="var(--ink)" stroke-width="1.5" pointer-events="none"/>`;
     }
     h += `<text x="${r.W / 2}" y="-18" font-size="${fs}" text-anchor="middle">${cm(r.W)}</text><text x="-20" y="${r.L / 2}" font-size="${fs}" text-anchor="middle" transform="rotate(-90 -20 ${r.L / 2})">${cm(r.L)}</text>`;
-    return `<svg id="plan" role="img" aria-label="Plattegrond van ${esc(r.name)}" viewBox="${-p} ${-p} ${r.W + p * 1.5} ${r.L + p * 1.5}" data-big="${big}">${h}</svg>`;
+    return `<svg id="plan" role="img" aria-label="${t("aria.plan", { name: esc(r.name) })}" viewBox="${-p} ${-p} ${r.W + p * 1.5} ${r.L + p * 1.5}" data-big="${big}">${h}</svg>`;
   }
 
   // ---- past het? ------------------------------------------------------
@@ -431,23 +454,23 @@ class BananaboxHuis extends HTMLElement {
   verdict(k) {
     const { fit: f, room: r, view: v } = this;
     const wall = low(r.walls[v.wall].name);
-    if (k.tooHigh) return ["no", "Past niet", `Het meubel is ${cm(k.tooHigh)} te hoog voor het plafond.`];
-    if (k.tooDeep) return ["no", "Past niet", `Het meubel is ${cm(k.tooDeep)} te diep voor de kamer.`];
-    if (!k.fits) return ["no", "Past niet", `Bij ${wall} is op deze diepte hooguit ${cm(k.widest)} vrij. Je komt ${cm(f.w - k.widest)} tekort.${k.switches.length ? ` Vrij moet blijven: ${k.switches.map((o) => low(o.name)).join(" en ")}.` : ""}`];
-    if (k.hits.length) return ["mid", "Past, maar niet hier", `Botst nu met: ${k.hits.map((o) => esc(o.name) + (o.kind === "swing" ? " (draairuimte)" : o.kind === "switch" ? " (moet bereikbaar blijven)" : "")).join(", ")}. Verschuif het meubel.`];
-    if (k.walk < MIN_WALK) return ["mid", "Past, maar krap", `Er blijft ${cm(k.walk)} loopruimte voor het meubel. Reken op minstens ${MIN_WALK} cm.`];
-    return ["", "Past", `Links ${cm(k.left)} vrij, rechts ${cm(k.right)}.`];
+    if (k.tooHigh) return ["no", t("no"), t("no.high", { size: cm(k.tooHigh) })];
+    if (k.tooDeep) return ["no", t("no"), t("no.deep", { size: cm(k.tooDeep) })];
+    if (!k.fits) return ["no", t("no"), t("no.wide", { wall, free: cm(k.widest), short: cm(f.w - k.widest) }) + (k.switches.length ? ` ${t("no.switch", { names: names(k.switches) })}` : "")];
+    if (k.hits.length) return ["mid", t("hit"), t("hit.text", { names: k.hits.map((o) => (o.kind === "swing" || o.kind === "switch" ? t(`hit.${o.kind}`, { name: esc(o.name) }) : esc(o.name))).join(", ") })];
+    if (k.walk < MIN_WALK) return ["mid", t("tight"), t("tight.text", { size: cm(k.walk), min: MIN_WALK })];
+    return ["", t("yes"), t("yes.text", { left: cm(k.left), right: cm(k.right) })];
   }
 
   facts(k) {
-    const f = this.fit, blocked = k.doors.filter((d) => !d.ok), out = [`Grootste vrije breedte langs deze muur: <b>${cm(k.widest)}</b>`];
-    if (k.fits && !k.hits.length) out.push(`Loopruimte ervoor: <b>${cm(k.walk)}</b>`);
-    if (k.window) out.push(`Let op: het meubel komt ${cm(f.h - k.window.lo)} voor ${low(k.window.name)}.`);
-    if (k.behind.length) out.push(`Komt achter het meubel: ${k.behind.map((o) => low(o.name)).join(" en ")}.`);
-    if (k.doors.length) out.push(blocked.length ? `Gaat niet recht in één stuk door: ${blocked.map((d) => `${low(d.name)} (${d.w} × ${d.h})`).join(", ")}.` : "Gaat recht in één stuk door de deur. Bochten en de trap zijn niet meegerekend.");
+    const f = this.fit, blocked = k.doors.filter((d) => !d.ok), out = [t("fact.widest", { size: cm(k.widest) })];
+    if (k.fits && !k.hits.length) out.push(t("fact.walk", { size: cm(k.walk) }));
+    if (k.window) out.push(t("fact.window", { size: cm(f.h - k.window.lo), name: low(k.window.name) }));
+    if (k.behind.length) out.push(t("fact.behind", { names: names(k.behind) }));
+    if (k.doors.length) out.push(blocked.length ? t("fact.door_no", { names: blocked.map((d) => `${low(d.name)} (${d.w} × ${d.h})`).join(", ") }) : t("fact.door_yes"));
     if (k.old) {
       const diff = f.w - Math.max(k.old.w, k.old.d);
-      out.push(`Vergeleken met ${low(k.old.name)}: ${diff ? `${cm(Math.abs(diff))} ${diff > 0 ? "breder" : "smaller"}` : "even breed"}.`);
+      out.push(t(diff ? (diff > 0 ? "fact.wider" : "fact.narrower") : "fact.same", { name: low(k.old.name), size: cm(Math.abs(diff)) }));
     }
     return out.map((t) => `<li>${t}</li>`).join("");
   }
@@ -456,14 +479,14 @@ class BananaboxHuis extends HTMLElement {
     const { fit: f, room: r, view: v } = this;
     const [cls, title, text] = this.verdict(k);
     return `<div class="ver ${cls}" id="ver" aria-live="polite"><b>${title}</b>${text}</div>
-<div class="chips">${PRESETS.map((p, i) => `<button type="button" data-do="preset" data-v="${i}" aria-pressed="${p[0] === f.name}">${p[0]}</button>`).join("")}</div>
-<label>Naam<input id="f-name" maxlength="60" value="${esc(f.name)}"></label>
-<div class="g3">${this.num("f-w", "Breedte (cm)", f.w)}${this.num("f-d", "Diepte (cm)", f.d)}${this.num("f-h", "Hoogte (cm)", f.h)}</div>
-<div class="g2"><label>Tegen welke muur<select id="f-wall">${WALLS.map((a) => `<option value="${a}"${a === v.wall ? " selected" : ""}>${esc(r.walls[a].name)}</option>`).join("")}</select></label>
-<label>Vervangt<select id="f-rep"><option value="">Niets, komt erbij</option>${r.items.filter((i) => !i.fix).map((i) => `<option value="${i.id}"${i.id === f.rep ? " selected" : ""}>${esc(i.name)}</option>`).join("")}</select></label></div>
-<label>Schuif langs de muur<input id="f-pos" type="range" min="0" step="1" max="${Math.max(0, k.L - f.w)}" value="${k.pos}"></label>
+<div class="chips">${PRESETS.map((p, i) => `<button type="button" data-do="preset" data-v="${i}" aria-pressed="${t(`preset.${p[0]}`) === f.name}">${t(`preset.${p[0]}`)}</button>`).join("")}</div>
+<label>${t("name")}<input id="f-name" maxlength="60" value="${esc(f.name)}"></label>
+<div class="g3">${this.num("f-w", t("width"), f.w)}${this.num("f-d", t("depth"), f.d)}${this.num("f-h", t("height"), f.h)}</div>
+<div class="g2"><label>${t("fit.wall")}<select id="f-wall">${WALLS.map((a) => `<option value="${a}"${a === v.wall ? " selected" : ""}>${esc(r.walls[a].name)}</option>`).join("")}</select></label>
+<label>${t("fit.replaces")}<select id="f-rep"><option value="">${t("fit.nothing")}</option>${r.items.filter((i) => !i.fix).map((i) => `<option value="${i.id}"${i.id === f.rep ? " selected" : ""}>${esc(i.name)}</option>`).join("")}</select></label></div>
+<label>${t("fit.slide")}<input id="f-pos" type="range" min="0" step="1" max="${Math.max(0, k.L - f.w)}" value="${k.pos}"></label>
 <ul class="facts" id="facts">${this.facts(k)}</ul>
-<button type="button" id="put" data-do="put" ${k.fits && !k.hits.length ? "" : "disabled"}>${f.rep ? "Vervang in de kamer" : "Zet in de kamer"}</button>`;
+<button type="button" id="put" data-do="put" ${k.fits && !k.hits.length ? "" : "disabled"}>${f.rep ? t("fit.swap") : t("fit.put")}</button>`;
   }
 
   // Tijdens typen en slepen alleen het nodige verversen, zodat het invoerveld blijft staan.
@@ -489,22 +512,22 @@ class BananaboxHuis extends HTMLElement {
   // ---- kamer ----------------------------------------------------------
 
   photoField(photo, what) {
-    return `${photo ? `<img class="photo" data-photo="${photo}" alt="Foto van ${esc(what)}">` : ""}<label>${photo ? "Andere foto" : "Foto"}<input id="photo" type="file" accept="image/*"></label>${photo ? `<button type="button" data-do="photo-off">Foto weghalen</button>` : ""}`;
+    return `${photo ? `<img class="photo" data-photo="${photo}" alt="${t("photo.alt", { name: esc(what) })}">` : ""}<label>${photo ? t("photo.other") : t("photo")}<input id="photo" type="file" accept="image/*"></label>${photo ? `<button type="button" data-do="photo-off">${t("photo.remove")}</button>` : ""}`;
   }
 
   roomView() {
     const { room: r, view: v } = this;
     const i = r.items.find((x) => x.id === v.item);
-    return `${i ? `<div class="col" id="edit"><h3>${esc(i.name)} aanpassen</h3><label>Naam<input id="i-name" maxlength="60" value="${esc(i.name)}"></label>
-<div class="g3">${this.num("i-w", "Breedte (cm)", i.w)}${this.num("i-d", "Diepte (cm)", i.d)}${this.num("i-h", "Hoogte (cm)", i.h)}</div><p class="s">Breedte en diepte zoals het op de plattegrond staat.</p>
-<label>Notitie<textarea id="i-note" rows="2" maxlength="1000" placeholder="Merk, winkel, kleur…">${esc(i.note)}</textarea></label>${this.photoField(i.photo, i.name)}
-<div class="g2"><button type="button" data-do="turn">Kwartslag draaien</button><button type="button" data-do="del-item">Verwijderen</button></div><button type="button" data-do="close">Klaar</button></div>` : ""}
-<h3>In deze kamer</h3>${r.items.length ? `<ul>${r.items.map((x) => `<li><button type="button" data-do="item" data-v="${x.id}"><span class="sw" ${x.photo ? `data-photo="${x.photo}"` : `style="background:${x.fix ? "var(--heat)" : "var(--item)"}"`}></span><span>${esc(x.name)}</span><span class="s">${Math.max(x.w, x.d)} × ${Math.min(x.w, x.d)} × ${x.h}</span></button></li>`).join("")}</ul>` : `<p class="s">Nog leeg. Voeg de meubels en verwarmingen toe die er staan.</p>`}
-<div class="g2"><button type="button" class="main" data-do="add-item">+ Meubel</button><button type="button" data-do="add-heat">+ Verwarming</button></div>
-<h3>Kamer</h3><label>Naam<input id="r-name" maxlength="60" value="${esc(r.name)}"></label>
-<div class="g3">${this.num("r-W", "Breedte (cm)", r.W)}${this.num("r-L", "Lengte (cm)", r.L)}${this.num("r-H", "Plafond (cm)", r.H)}</div>
-<label>Notitie<textarea id="r-note" rows="2" maxlength="1000" placeholder="Vloer, plinten, plafondverf…">${esc(r.note)}</textarea></label>
-<button type="button" data-do="del-room">${v.sure ? "Zeker weten? Tik nog eens om te verwijderen" : "Kamer verwijderen"}</button>`;
+    return `${i ? `<div class="col" id="edit"><h3>${t("edit", { name: esc(i.name) })}</h3><label>${t("name")}<input id="i-name" maxlength="60" value="${esc(i.name)}"></label>
+<div class="g3">${this.num("i-w", t("width"), i.w)}${this.num("i-d", t("depth"), i.d)}${this.num("i-h", t("height"), i.h)}</div><p class="s">${t("item.dims")}</p>
+<label>${t("note")}<textarea id="i-note" rows="2" maxlength="1000" placeholder="${t("item.note_hint")}">${esc(i.note)}</textarea></label>${this.photoField(i.photo, i.name)}
+<div class="g2"><button type="button" data-do="turn">${t("item.turn")}</button><button type="button" data-do="del-item">${t("delete")}</button></div><button type="button" data-do="close">${t("done")}</button></div>` : ""}
+<h3>${t("room.contents")}</h3>${r.items.length ? `<ul>${r.items.map((x) => `<li><button type="button" data-do="item" data-v="${x.id}"><span class="sw" ${x.photo ? `data-photo="${x.photo}"` : `style="background:${x.fix ? "var(--heat)" : "var(--item)"}"`}></span><span>${esc(x.name)}</span><span class="s">${Math.max(x.w, x.d)} × ${Math.min(x.w, x.d)} × ${x.h}</span></button></li>`).join("")}</ul>` : `<p class="s">${t("room.empty")}</p>`}
+<div class="g2"><button type="button" class="main" data-do="add-item">${t("item.add")}</button><button type="button" data-do="add-heat">${t("heat.add")}</button></div>
+<h3>${t("tab.room")}</h3><label>${t("name")}<input id="r-name" maxlength="60" value="${esc(r.name)}"></label>
+<div class="g3">${this.num("r-W", t("width"), r.W)}${this.num("r-L", t("length"), r.L)}${this.num("r-H", t("ceiling"), r.H)}</div>
+<label>${t("note")}<textarea id="r-note" rows="2" maxlength="1000" placeholder="${t("room.note_hint")}">${esc(r.note)}</textarea></label>
+<button type="button" data-do="del-room">${v.sure ? t("room.sure") : t("room.delete")}</button>`;
   }
 
   // ---- muren ----------------------------------------------------------
@@ -531,14 +554,14 @@ class BananaboxHuis extends HTMLElement {
       const y = H - sel.lo + (sel.lo > 14 ? 9 : -6);
       h += `<g stroke="#d9431e" stroke-width="2" pointer-events="none"><path d="M0 ${y}H${sel.u}"/>${sel.lo ? `<path d="M${sel.u + sel.w / 2} ${H - sel.lo}V${H}"/>` : ""}</g>`;
     }
-    h += `<text x="${L / 2}" y="${H + fs * 1.5}" font-size="${fs}" text-anchor="middle">${cm(L)} breed, ${cm(H)} hoog</text>`;
-    return `<svg id="elev" role="img" aria-label="Vooraanzicht van ${esc(r.walls[a].name)}" viewBox="-3 -3 ${L + 6} ${H + fs * 2.4}">${h}</svg>`;
+    h += `<text x="${L / 2}" y="${H + fs * 1.5}" font-size="${fs}" text-anchor="middle">${t("wall.dims", { width: cm(L), height: cm(H) })}</text>`;
+    return `<svg id="elev" role="img" aria-label="${t("aria.wall", { name: esc(r.walls[a].name) })}" viewBox="-3 -3 ${L + 6} ${H + fs * 2.4}">${h}</svg>`;
   }
 
   partForm(o, L) {
-    return `<div class="col"><h3>${esc(o.name)} aanpassen</h3><label>Naam<input id="p-name" maxlength="60" value="${esc(o.name)}"></label><div class="g2">${this.num("p-u", "Vanaf links (cm)", o.u)}
-${o.t === "deur" ? `<label>Draait<select id="p-out"><option value="">De kamer in</option><option value="1"${o.out ? " selected" : ""}>De kamer uit of schuifdeur</option></select></label>` : this.num("p-lo", "Vanaf de vloer (cm)", o.lo)}${this.num("p-w", "Breedte (cm)", o.w)}${this.num("p-hh", "Hoogte (cm)", o.hi - o.lo)}</div>
-<p class="s">Rechts blijft ${cm(L - o.u - o.w)} over.</p><div class="g2"><button type="button" data-do="close">Klaar</button><button type="button" data-do="del-part">Verwijderen</button></div></div>`;
+    return `<div class="col"><h3>${t("edit", { name: esc(o.name) })}</h3><label>${t("name")}<input id="p-name" maxlength="60" value="${esc(o.name)}"></label><div class="g2">${this.num("p-u", t("from_left"), o.u)}
+${o.t === "deur" ? `<label>${t("door.swing")}<select id="p-out"><option value="">${t("door.in")}</option><option value="1"${o.out ? " selected" : ""}>${t("door.out")}</option></select></label>` : this.num("p-lo", t("from_floor"), o.lo)}${this.num("p-w", t("width"), o.w)}${this.num("p-hh", t("height"), o.hi - o.lo)}</div>
+<p class="s">${t("part.right", { size: cm(L - o.u - o.w) })}</p><div class="g2"><button type="button" data-do="close">${t("done")}</button><button type="button" data-do="del-part">${t("delete")}</button></div></div>`;
   }
 
   wallView() {
@@ -546,12 +569,12 @@ ${o.t === "deur" ? `<label>Draait<select id="p-out"><option value="">De kamer in
     const a = v.wall, L = wallLength(r, a), f = this.finish(r.walls[a].finish);
     const parts = r.open.filter((o) => o.wall === a), sel = parts.find((o) => o.id === v.part);
     return `<div class="chips">${WALLS.map((w) => `<button type="button" data-do="wall" data-v="${w}" aria-pressed="${w === a}">${esc(r.walls[w].name)}</button>`).join("")}</div>
-${this.elevation()}<p class="s">Kijk recht op de muur. Tik op een onderdeel of sleep het naar de juiste plek.</p>
-${sel ? this.partForm(sel, L) : `<h3>Op deze muur</h3>${parts.length ? `<ul>${parts.map((o) => `<li><button type="button" data-do="part" data-v="${o.id}"><span class="sw" style="background:${PARTS[o.t].color}"></span><span>${esc(o.name)}</span><span class="s">${cm(o.u)} van links</span></button></li>`).join("")}</ul>` : `<p class="s">Nog niets. Voeg hieronder toe wat er zit.</p>`}`}
-<div class="chips">${Object.entries(PARTS).map(([t, x]) => `<button type="button" data-do="add-part" data-v="${t}">+ ${x.label}</button>`).join("")}<button type="button" data-do="add-heat">+ Verwarming</button></div>
-<h3>Verf of behang</h3><label>Op deze muur<select id="w-finish"><option value="">Nog niet ingevuld</option>${this.data.finishes.map((x) => `<option value="${x.id}"${x.id === f?.id ? " selected" : ""}>${esc(this.finishName(x))}</option>`).join("")}<option value="new">Nieuwe verf of behang…</option></select></label>
+${this.elevation()}<p class="s">${t("wall.help")}</p>
+${sel ? this.partForm(sel, L) : `<h3>${t("wall.contents")}</h3>${parts.length ? `<ul>${parts.map((o) => `<li><button type="button" data-do="part" data-v="${o.id}"><span class="sw" style="background:${PARTS[o.t].color}"></span><span>${esc(o.name)}</span><span class="s">${t("part.left", { size: cm(o.u) })}</span></button></li>`).join("")}</ul>` : `<p class="s">${t("wall.empty")}</p>`}`}
+<div class="chips">${Object.keys(PARTS).map((kind) => `<button type="button" data-do="add-part" data-v="${kind}">+ ${t(`part.${kind}`)}</button>`).join("")}<button type="button" data-do="add-heat">${t("heat.add")}</button></div>
+<h3>${t("finish.title")}</h3><label>${t("wall.contents")}<select id="w-finish"><option value="">${t("finish.none")}</option>${this.data.finishes.map((x) => `<option value="${x.id}"${x.id === f?.id ? " selected" : ""}>${esc(this.finishName(x))}</option>`).join("")}<option value="new">${t("finish.new")}</option></select></label>
 ${f ? this.finishInfo(f) : ""}
-<h3>Naam en maten</h3><label>Naam van de muur<input id="w-name" maxlength="60" value="${esc(r.walls[a].name)}"></label><div class="g2">${this.num("w-len", "Breedte (cm)", L)}${this.num("w-H", "Hoogte (cm)", r.H)}</div><p class="s">${esc(r.walls[OPPOSITE[a]].name)}, ertegenover, krijgt dezelfde breedte. De hoogte geldt voor de hele kamer.</p>`;
+<h3>${t("wall.sizes")}</h3><label>${t("wall.name")}<input id="w-name" maxlength="60" value="${esc(r.walls[a].name)}"></label><div class="g2">${this.num("w-len", t("width"), L)}${this.num("w-H", t("height"), r.H)}</div><p class="s">${t("wall.opposite", { name: esc(r.walls[OPPOSITE[a]].name) })}</p>`;
   }
 
   finishName(f) {
@@ -566,12 +589,14 @@ ${f ? this.finishInfo(f) : ""}
     const { room: r, view: v } = this;
     const walls = WALLS.filter((a) => r.walls[a].finish === f.id), one = wallArea(r, v.wall), all = walls.reduce((s, a) => s + wallArea(r, a), 0);
     const n1 = rolls(r, [v.wall], f), n2 = rolls(r, walls, f);
-    const need = f.kind === "verf" ? `${nl(paintLitres(one, f))} liter${walls.length > 1 ? `, ${nl(paintLitres(all, f))} liter voor alle ${walls.length} muren in deze kleur` : ""}`
-      : n1 == null ? "De rol is korter dan één baan" : `${n1} ${n1 === 1 ? "rol" : "rollen"}${walls.length > 1 ? `, ${n2} rollen voor alle ${walls.length} muren` : ""}`;
-    const rows = [["Merk", f.brand], ["Kleurcode", f.code], [f.kind === "verf" ? "Glansgraad" : "Soort", f.gloss], ["Aangebracht", f.date], ["Partijnummer", f.lot], ["Oppervlak", `${nl(one)} m² zonder ramen en deuren`], ["Nodig", need], ["Notitie", f.note]];
-    return `<div class="row">${this.swatch(f, "big")}<div><h2>${esc(f.name)}</h2><p class="s">${f.kind === "verf" ? `${f.coats} ${f.coats === 1 ? "laag" : "lagen"}, ${nl(f.coverage)} m² per liter` : `Rol van ${nl(f.roll_w)} cm × ${nl(f.roll_l / 100, 2)} m`}</p></div></div>
+    const several = walls.length > 1;
+    const need = f.kind === "verf"
+      ? t(several ? "need.litre_all" : "need.litre", { size: num(paintLitres(one, f)), all: num(paintLitres(all, f)), count: walls.length })
+      : n1 == null ? t("need.short") : t(several ? "need.roll_all" : n1 === 1 ? "need.roll" : "need.rolls", { size: n1, all: n2, count: walls.length });
+    const rows = [[t("f.brand"), f.brand], [t("f.code"), f.code], [f.kind === "verf" ? t("f.gloss") : t("f.kind"), f.gloss], [t("f.date"), f.date], [t("f.lot"), f.lot], [t("f.area"), t("area.net", { area: num(one) })], [t("f.need"), need], [t("note"), f.note]];
+    return `<div class="row">${this.swatch(f, "big")}<div><h2>${esc(f.name)}</h2><p class="s">${f.kind === "verf" ? t("paint.info", { coats: f.coats, coverage: num(f.coverage) }) : t("roll.info", { width: num(f.roll_w), length: num(f.roll_l / 100, 2) })}</p></div></div>
 <dl>${rows.filter((x) => x[1]).map((x) => `<dt>${x[0]}</dt><dd>${esc(x[1])}</dd>`).join("")}</dl>
-<p class="s">De kleur op een scherm wijkt af van de muur; de code is leidend.</p><button type="button" data-do="edit-finish" data-v="${f.id}">Verf of behang aanpassen</button>`;
+<p class="s">${t("finish.screen")}</p><button type="button" data-do="edit-finish" data-v="${f.id}">${t("finish.edit")}</button>`;
   }
 
   // ---- verf en behang -------------------------------------------------
@@ -580,25 +605,25 @@ ${f ? this.finishInfo(f) : ""}
     const f = this.view.draft, verf = f.kind === "verf";
     const text = (id, label, ph = "") => `<label>${label}<input id="n-${id}" maxlength="${id === "name" ? 60 : 120}" value="${esc(f[id])}" placeholder="${ph}"></label>`;
     const used = this.data.rooms.flatMap((r) => WALLS.filter((a) => f.id && r.walls[a].finish === f.id).map((a) => `${r.name}, ${r.walls[a].name.toLowerCase()}`));
-    return `<section class="col" style="max-width:640px"><h2>${f.id ? "Aanpassen" : "Nieuwe verf of behang"}</h2>
-<div class="chips"><button type="button" data-do="kind" data-v="verf" aria-pressed="${verf}">Verf</button><button type="button" data-do="kind" data-v="behang" aria-pressed="${!verf}">Behang</button></div>
-${text("name", "Naam", verf ? "Bijvoorbeeld: zuiver wit" : "Bijvoorbeeld: wolkjes")}<div class="g2">${text("brand", "Merk")}${text("code", verf ? "Kleurcode" : "Artikelnummer", verf ? "RAL 9010" : "")}</div>
-<div class="g2"><label>Kleur ongeveer<input id="n-hex" type="color" value="${esc(f.hex)}"></label>${text("gloss", verf ? "Glansgraad" : "Soort", verf ? "Extra mat" : "Vliesbehang")}</div>
-<div class="g2">${text("date", "Aangebracht", "Mei 2025")}${text("lot", "Partijnummer")}</div>
-${verf ? `<div class="g2">${this.num("n-coverage", "m² per liter", f.coverage, 'step="0.1"')}${this.num("n-coats", "Aantal lagen", f.coats)}</div><p class="s">De m² per liter staan op het blik.</p>` : `<div class="g3">${this.num("n-roll_w", "Rolbreedte (cm)", f.roll_w, 'step="0.1"')}${this.num("n-roll_l", "Rollengte (cm)", f.roll_l)}${this.num("n-repeat", "Patroon (cm)", f.repeat)}</div><p class="s">Patroon is de hoogte waarna de tekening zich herhaalt. Vul 0 in als dat niet uitmaakt.</p>`}
-<label>Notitie<textarea id="n-note" rows="3" maxlength="1000" placeholder="Winkel, mengcode, restje in de garage…">${esc(f.note)}</textarea></label>${this.photoField(f.photo, "de verf of het behang")}
-<div class="g2"><button type="button" class="main" data-do="save-finish">Bewaren</button><button type="button" data-do="cancel">Annuleren</button></div>
-${f.id ? used.length ? `<p class="s">Zit op: ${esc(used.join("; "))}. Haal het daar eerst weg als je het wilt verwijderen.</p>` : `<button type="button" data-do="del-finish">Verwijderen</button>` : ""}</section>`;
+    return `<section class="col" style="max-width:640px"><h2>${f.id ? t("finish.change") : t("finish.create")}</h2>
+<div class="chips"><button type="button" data-do="kind" data-v="verf" aria-pressed="${verf}">${t("paint")}</button><button type="button" data-do="kind" data-v="behang" aria-pressed="${!verf}">${t("wallpaper")}</button></div>
+${text("name", t("name"), verf ? t("ph.paint") : t("ph.wallpaper"))}<div class="g2">${text("brand", t("f.brand"))}${text("code", verf ? t("f.code") : t("f.article"), verf ? "RAL 9010" : "")}</div>
+<div class="g2"><label>${t("f.color")}<input id="n-hex" type="color" value="${esc(f.hex)}"></label>${text("gloss", verf ? t("f.gloss") : t("f.kind"), verf ? t("ph.gloss") : t("ph.kind"))}</div>
+<div class="g2">${text("date", t("f.date"), t("ph.date"))}${text("lot", t("f.lot"))}</div>
+${verf ? `<div class="g2">${this.num("n-coverage", t("f.coverage"), f.coverage, 'step="0.1"')}${this.num("n-coats", t("f.coats"), f.coats)}</div><p class="s">${t("f.coverage_help")}</p>` : `<div class="g3">${this.num("n-roll_w", t("f.roll_w"), f.roll_w, 'step="0.1"')}${this.num("n-roll_l", t("f.roll_l"), f.roll_l)}${this.num("n-repeat", t("f.repeat"), f.repeat)}</div><p class="s">${t("f.repeat_help")}</p>`}
+<label>${t("note")}<textarea id="n-note" rows="3" maxlength="1000" placeholder="${t("f.note_hint")}">${esc(f.note)}</textarea></label>${this.photoField(f.photo, t("finish.photo"))}
+<div class="g2"><button type="button" class="main" data-do="save-finish">${t("save")}</button><button type="button" data-do="cancel">${t("cancel")}</button></div>
+${f.id ? used.length ? `<p class="s">${t("finish.used", { places: esc(used.join("; ")) })}</p>` : `<button type="button" data-do="del-finish">${t("delete")}</button>` : ""}</section>`;
   }
 
   found() {
     const words = this.view.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const all = this.data.rooms.flatMap((r) => [
-      ...WALLS.map((a) => [a, this.finish(r.walls[a].finish)]).filter((x) => x[1]).map(([a, f]) => ({ v: `${r.id}|wall|${a}`, t: this.finishName(f), s: `${r.name}, ${r.walls[a].name.toLowerCase()}`, x: `${f.kind} ${f.brand} ${f.gloss} ${f.lot} ${f.note} muur kleur`, i: this.swatch(f) })),
-      ...r.open.map((o) => ({ v: `${r.id}|wall|${o.wall}|${o.id}`, t: o.name, s: `${r.name}, ${r.walls[o.wall].name.toLowerCase()}, ${cm(o.u)} van links`, x: PARTS[o.t].label, i: `<span class="sw" style="background:${PARTS[o.t].color}"></span>` })),
-      ...r.items.map((i) => ({ v: `${r.id}|item|${i.id}`, t: i.name, s: `${r.name}, ${Math.max(i.w, i.d)} × ${Math.min(i.w, i.d)} × ${i.h} cm`, x: `${i.fix ? "verwarming radiator" : "meubel"} ${i.note}`, i: `<span class="sw" ${i.photo ? `data-photo="${i.photo}"` : `style="background:${i.fix ? "var(--heat)" : "var(--item)"}"`}></span>` })),
-    ]).filter((o) => words.every((w) => `${o.t} ${o.s} ${o.x}`.toLowerCase().includes(w)));
-    return all.slice(0, 200).map((o) => `<li><button type="button" data-do="found" data-v="${o.v}">${o.i}<span>${esc(o.t)}<br><span class="s">${esc(o.s)}</span></span><span aria-hidden="true">›</span></button></li>`).join("") || `<li style="padding:14px 0">Niets gevonden. Probeer een kamer, kleurcode of meubel.</li>`;
+      ...WALLS.map((a) => [a, this.finish(r.walls[a].finish)]).filter((x) => x[1]).map(([a, f]) => ({ v: `${r.id}|wall|${a}`, title: this.finishName(f), s: `${r.name}, ${r.walls[a].name.toLowerCase()}`, x: `${t(f.kind === "verf" ? "search.paint" : "search.wallpaper")} ${f.brand} ${f.gloss} ${f.lot} ${f.note}`, i: this.swatch(f) })),
+      ...r.open.map((o) => ({ v: `${r.id}|wall|${o.wall}|${o.id}`, title: o.name, s: `${r.name}, ${r.walls[o.wall].name.toLowerCase()}, ${t("part.left", { size: cm(o.u) })}`, x: t(`part.${o.t}`), i: `<span class="sw" style="background:${PARTS[o.t].color}"></span>` })),
+      ...r.items.map((i) => ({ v: `${r.id}|item|${i.id}`, title: i.name, s: `${r.name}, ${Math.max(i.w, i.d)} × ${Math.min(i.w, i.d)} × ${i.h} cm`, x: `${t(i.fix ? "search.heat" : "search.item")} ${i.note}`, i: `<span class="sw" ${i.photo ? `data-photo="${i.photo}"` : `style="background:${i.fix ? "var(--heat)" : "var(--item)"}"`}></span>` })),
+    ]).filter((o) => words.every((w) => `${o.title} ${o.s} ${o.x}`.toLowerCase().includes(w)));
+    return all.slice(0, 200).map((o) => `<li><button type="button" data-do="found" data-v="${o.v}">${o.i}<span>${esc(o.title)}<br><span class="s">${esc(o.s)}</span></span><span aria-hidden="true">›</span></button></li>`).join("") || `<li style="padding:14px 0">${t("find.none")}</li>`;
   }
 
   // ---- bediening ------------------------------------------------------
@@ -614,7 +639,7 @@ ${f.id ? used.length ? `<p class="s">Zit op: ${esc(used.join("; "))}. Haal het d
       v.item = v.part = null;
       if (x.id === f.rep && list === r.items) f.rep = null;
       this.changed();
-      this.toast(text, "Ongedaan maken", () => {
+      this.toast(text, t("undo"), () => {
         const now = this.data.rooms.find((q) => q.id === r.id), into = now && (list === r.items ? now.items : now.open);
         if (!into) return;
         into.splice(at, 0, { ...x, id: into.some((y) => y.id === x.id) ? nextId(into) : x.id });
@@ -634,7 +659,7 @@ ${f.id ? used.length ? `<p class="s">Zit op: ${esc(used.join("; "))}. Haal het d
       case "new-room": v.mode = "new-room"; this.draw(); break;
       case "cancel": case "close": Object.assign(v, { mode: null, item: null, part: null, draft: null }); this.draw(); break;
       case "create-room": await this.createRoom(button); break;
-      case "preset": { const p = PRESETS[value]; Object.assign(f, { name: p[0], w: p[1], d: p[2], h: p[3], pos: null, rep: r.items.find((i) => i.name.toLowerCase() === p[0].toLowerCase())?.id ?? null }); this.draw(); break; }
+      case "preset": { const p = PRESETS[value], name = t(`preset.${p[0]}`); Object.assign(f, { name, w: p[1], d: p[2], h: p[3], pos: null, rep: r.items.find((i) => i.name.toLowerCase() === name.toLowerCase())?.id ?? null }); this.draw(); break; }
       case "put": {
         const k = check(r, v.wall, f), old = r.items.find((i) => i.id === f.rep);
         if (!k.fits || k.hits.length) break;
@@ -642,15 +667,15 @@ ${f.id ? used.length ? `<p class="s">Zit op: ${esc(used.join("; "))}. Haal het d
         if (old) r.items.splice(r.items.indexOf(old), 1);
         addItem({ name: f.name, h: f.h, ...k.box });
         f.rep = v.item;
-        this.toast(old ? `${old.name} is vervangen.` : `${f.name} staat in de kamer.`, "Ongedaan maken", () => {
+        this.toast(old ? t("toast.replaced", { name: old.name }) : t("toast.placed", { name: f.name }), t("undo"), () => {
           const now = this.data.rooms.find((q) => q.id === r.id);
           if (now) { now.items = before; this.openRoom(r.id); this.changed(); }
         });
         break;
       }
       case "item": v.item = +value; this.draw(); this.$("edit")?.scrollIntoView({ block: "nearest" }); break;
-      case "add-item": addItem({ name: "Nieuw meubel", x: r.W / 2 - 40, y: r.L / 2 - 20, w: 80, d: 40, h: 75 }); break;
-      case "add-heat": { const w = Math.min(100, wallLength(r, v.wall)); addItem({ name: "Verwarming", fix: true, h: 60, ...place(r, v.wall, Math.round((wallLength(r, v.wall) - w) / 2), w, 10) }); break; }
+      case "add-item": addItem({ name: t("item.new"), x: r.W / 2 - 40, y: r.L / 2 - 20, w: 80, d: 40, h: 75 }); break;
+      case "add-heat": { const w = Math.min(100, wallLength(r, v.wall)); addItem({ name: t("heat"), fix: true, h: 60, ...place(r, v.wall, Math.round((wallLength(r, v.wall) - w) / 2), w, 10) }); break; }
       case "turn":
         if (item && item.d <= r.W && item.w <= r.L) {
           const cx = item.x + item.w / 2, cy = item.y + item.d / 2;
@@ -658,26 +683,26 @@ ${f.id ? used.length ? `<p class="s">Zit op: ${esc(used.join("; "))}. Haal het d
           item.x = cx - item.w / 2; item.y = cy - item.d / 2;
           keepItem(r, item);
           this.changed();
-        } else this.toast("Gedraaid past dit meubel niet in de kamer.");
+        } else this.toast(t("toast.turn"));
         break;
-      case "del-item": if (item) removed(r.items, item, `${item.name} is verwijderd.`); break;
+      case "del-item": if (item) removed(r.items, item, t("toast.deleted", { name: item.name })); break;
       case "wall": Object.assign(v, { wall: value, part: null }); f.pos = null; this.draw(); break;
       case "part": v.part = +value; this.draw(); break;
       case "add-part": {
-        const p = PARTS[value], o = { id: nextId(r.open), t: value, name: p.label, wall: v.wall, u: (wallLength(r, v.wall) - p.w) / 2, w: p.w, lo: p.lo, hi: p.hi, out: false };
+        const p = PARTS[value], o = { id: nextId(r.open), t: value, name: t(`part.${value}`), wall: v.wall, u: (wallLength(r, v.wall) - p.w) / 2, w: p.w, lo: p.lo, hi: p.hi, out: false };
         keepOpening(r, o);
         r.open.push(o);
         v.part = o.id;
         this.changed();
         break;
       }
-      case "del-part": if (part) removed(r.open, part, `${part.name} is verwijderd.`); break;
-      case "del-room": if (sure) await this.remove("rooms", r.id, `${r.name} is verwijderd.`); else { v.sure = true; this.draw(); } break;
+      case "del-part": if (part) removed(r.open, part, t("toast.deleted", { name: part.name })); break;
+      case "del-room": if (sure) await this.remove("rooms", r.id, t("toast.deleted", { name: r.name })); else { v.sure = true; this.draw(); } break;
       case "edit-finish": Object.assign(v, { mode: "finish", draft: copy(this.finish(value)) }); this.draw(); break;
       case "kind": this.readDraft(); v.draft.kind = value; this.draw(); break;
       case "photo-off": if (v.mode === "finish") { this.readDraft(); v.draft.photo = null; this.draw(); } else if (item) { item.photo = null; this.changed(); } break;
       case "save-finish": await this.saveFinish(button); break;
-      case "del-finish": await this.remove("finishes", v.draft.id, "Verwijderd."); break;
+      case "del-finish": await this.remove("finishes", v.draft.id, t("toast.deleted", { name: v.draft.name })); break;
       case "found": { const [id, kind, x, sub] = value.split("|"); this.openRoom(id); Object.assign(v, kind === "item" ? { tab: "room", item: +x } : { tab: "wall", wall: x, part: sub ? +sub : null }); this.draw(); this.scrollTo?.(0, 0); break; }
     }
   }
@@ -685,10 +710,10 @@ ${f.id ? used.length ? `<p class="s">Zit op: ${esc(used.join("; "))}. Haal het d
   async createRoom(button) {
     const area = this.$("nr-area").value, name = area ? this.areaName(area) : this.$("nr-name").value.trim();
     const [W, L, H] = ["W", "L", "H"].map((k) => Math.round(+this.$(`nr-${k}`).value));
-    if (!name) return this.toast("Geef de kamer een naam.");
-    if (![W, L, H].every((n) => n >= 50 && n <= 5000)) return this.toast("Vul alle maten in centimeters in, minstens 50.");
+    if (!name) return this.toast(t("toast.name"));
+    if (![W, L, H].every((n) => n >= 50 && n <= 5000)) return this.toast(t("toast.sizes"));
     button.disabled = true;
-    const walls = Object.fromEntries(WALLS.map((a) => [a, { name: WALL_NAMES[a], finish: null }]));
+    const walls = Object.fromEntries(WALLS.map((a) => [a, { name: t(`wall.${a}`), finish: null }]));
     try {
       const room = await this._hass.callWS({ type: `${DOMAIN}/save`, room: { name: name.slice(0, 60), area_id: area || null, W, L, H, walls } });
       if (!this.data.rooms.some((r) => r.id === room.id)) this.data.rooms.push(room);
@@ -697,7 +722,7 @@ ${f.id ? used.length ? `<p class="s">Zit op: ${esc(used.join("; "))}. Haal het d
       this.draw();
     } catch (err) {
       button.disabled = false;
-      this.toast(`Toevoegen is mislukt: ${err.message || err}`);
+      this.toast(t("err.add", { error: err.message || err }));
     }
   }
 
@@ -713,9 +738,9 @@ ${f.id ? used.length ? `<p class="s">Zit op: ${esc(used.join("; "))}. Haal het d
     this.readDraft();
     const { view: v } = this, f = v.draft, assign = v.assign;
     f.name = f.name.trim();
-    if (!f.name) return this.toast("Geef de verf of het behang een naam.");
+    if (!f.name) return this.toast(t("toast.finish_name"));
     f.coats = Math.round(f.coats);
-    if (!(f.coverage > 0 && f.coats > 0 && f.roll_w > 0 && f.roll_l > 0)) return this.toast("Controleer de getallen: ze moeten groter dan 0 zijn.");
+    if (!(f.coverage > 0 && f.coats > 0 && f.roll_w > 0 && f.roll_l > 0)) return this.toast(t("toast.numbers"));
     button.disabled = true;
     try {
       const saved = await this._hass.callWS({ type: `${DOMAIN}/save`, finish: f });
@@ -724,7 +749,7 @@ ${f.id ? used.length ? `<p class="s">Zit op: ${esc(used.join("; "))}. Haal het d
       if (assign && this.room) { this.room.walls[assign].finish = saved.id; this.changed(); } else this.draw();
     } catch (err) {
       button.disabled = false;
-      this.toast(err.code === "conflict" ? "Iemand anders heeft dit net gewijzigd. Annuleer en open het opnieuw." : `Bewaren is mislukt: ${err.message || err}`);
+      this.toast(err.code === "conflict" ? t("err.finish_conflict") : t("err.save", { error: err.message || err }));
     }
   }
 
@@ -739,7 +764,7 @@ ${f.id ? used.length ? `<p class="s">Zit op: ${esc(used.join("; "))}. Haal het d
       this.draw();
       this.toast(text);
     } catch (err) {
-      this.toast(err.code === "in_use" ? "Dit zit nog op een muur. Haal het daar eerst weg." : `Verwijderen is mislukt: ${err.message || err}`);
+      this.toast(err.code === "in_use" ? t("err.in_use") : t("err.delete", { error: err.message || err }));
     }
   }
 
@@ -773,7 +798,7 @@ ${f.id ? used.length ? `<p class="s">Zit op: ${esc(used.join("; "))}. Haal het d
     const size = n >= 50 && n <= 5000;
     if (el.id === "w-name") { if (text) r.walls[v.wall].name = text; }
     else if (el.id === "w-len" || el.id === "w-H" || /^r-[WLH]$/.test(el.id)) {
-      if (!size) { this.toast("Een kamer is minstens 50 cm."); return this.settle(); }
+      if (!size) { this.toast(t("toast.min")); return this.settle(); }
       resizeRoom(r, el.id === "w-len" ? (v.wall === "n" || v.wall === "s" ? "W" : "L") : key, n);
     } else if (el.id === "r-name") { if (text) r.name = text; }
     else if (el.id === "r-note") r.note = text;
@@ -801,7 +826,7 @@ ${f.id ? used.length ? `<p class="s">Zit op: ${esc(used.join("; "))}. Haal het d
     const file = el.files?.[0], { view: v, room: r } = this;
     if (!file) return;
     el.disabled = true;
-    this.toast("Foto uploaden…");
+    this.toast(t("toast.uploading"));
     try {
       const id = await this.upload(file);
       this.$("toast").hidden = true;
@@ -812,7 +837,7 @@ ${f.id ? used.length ? `<p class="s">Zit op: ${esc(used.join("; "))}. Haal het d
       }
     } catch (err) {
       el.disabled = false;
-      this.toast(`De foto kon niet worden toegevoegd: ${err.message || err}`);
+      this.toast(t("err.photo", { error: err.message || err }));
     }
   }
 

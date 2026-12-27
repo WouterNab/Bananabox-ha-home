@@ -46,7 +46,7 @@ with sync_playwright() as p:
     page.set_default_timeout(30_000)
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
-    page.add_init_script(f"localStorage.setItem('hassTokens', {json.dumps(json.dumps(saved))})")
+    page.add_init_script(f"localStorage.setItem('hassTokens', {json.dumps(json.dumps(saved))}); localStorage.selectedLanguage ??= '\"nl\"'")
     page.goto(f"{HA}/bananabox-huis")
     try:
         area = page.locator("#nr-area")
@@ -83,6 +83,13 @@ with sync_playwright() as p:
         print("past het:", page.inner_text("#ver"))
         assert "Past niet" in page.inner_text("#ver")
         page.screenshot(path="past-het.png")
+        page.evaluate("localStorage.selectedLanguage = '\"en\"'")
+        page.reload()
+        page.get_by_role("tab", name="Does it fit?").click()
+        page.select_option("#f-wall", "s")
+        page.fill("#f-w", "350")
+        print("Engels:", page.inner_text("#ver"))
+        assert "Does not fit" in page.inner_text("#ver")
     except Exception:
         page.screenshot(path="fout.png")
         print("fouten op de pagina:", errors)

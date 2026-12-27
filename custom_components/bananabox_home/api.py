@@ -25,7 +25,7 @@ def _store(hass: HomeAssistant) -> HouseStore | None:
 
 
 def _not_ready(connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    connection.send_error(msg["id"], "not_ready", "Bananabox Huis is niet gestart")
+    connection.send_error(msg["id"], "not_ready", "Bananabox Huis is not running")
 
 
 @callback
@@ -81,17 +81,17 @@ async def ws_save(
         kind, entry = "rooms", room
         known = store.async_finish_ids()
         if any(wall["finish"] not in (None, *known) for wall in room["walls"].values()):
-            connection.send_error(msg["id"], "unknown_finish", "Afwerking bestaat niet")
+            connection.send_error(msg["id"], "unknown_finish", "Unknown paint or wallpaper")
             return None
     elif (finish := msg.get("finish")) is not None:
         kind, entry = "finishes", finish
     else:
-        connection.send_error(msg["id"], "invalid_format", "Niets om te bewaren")
+        connection.send_error(msg["id"], "invalid_format", "Nothing to save")
         return None
     try:
         saved = await store.async_save(kind, entry)
     except Conflict:
-        connection.send_error(msg["id"], "conflict", "Intussen door iemand gewijzigd")
+        connection.send_error(msg["id"], "conflict", "Changed by someone else in the meantime")
         return None
     connection.send_result(msg["id"], saved)
     return None
@@ -116,10 +116,10 @@ async def ws_delete(
     try:
         await store.async_delete(msg["kind"], msg["entry_id"])
     except InUse:
-        connection.send_error(msg["id"], "in_use", "Zit nog op een muur")
+        connection.send_error(msg["id"], "in_use", "Still used on a wall")
         return None
     except Conflict:
-        connection.send_error(msg["id"], "conflict", "Bestaat niet meer")
+        connection.send_error(msg["id"], "conflict", "No longer exists")
         return None
     connection.send_result(msg["id"])
     return None
@@ -135,14 +135,14 @@ class PhotoUploadView(HomeAssistantView):
         """Bewaar de foto en geef het nummer terug."""
         hass = request.app[KEY_HASS]
         if (store := _store(hass)) is None:
-            return self.json_message("Bananabox Huis is niet gestart", 503)
+            return self.json_message("Bananabox Huis is not running", 503)
         data = bytearray()
         async for chunk in request.content.iter_chunked(64 * 1024):
             data += chunk
             if len(data) > MAX_PHOTO_BYTES:
-                return self.json_message("De foto is te groot (maximaal 10 MB)", 413)
+                return self.json_message("Photo is too large (10 MB at most)", 413)
         if photo_type(bytes(data[:16])) is None:
-            return self.json_message("Dit is geen JPG, PNG of WebP", 415)
+            return self.json_message("Not a JPG, PNG or WebP", 415)
         photo_id = await hass.async_add_executor_job(store.write_photo, bytes(data))
         return self.json({"id": photo_id})
 
