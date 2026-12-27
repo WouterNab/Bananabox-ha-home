@@ -26,10 +26,35 @@ jobs:
           cache: pip
           cache-dependency-path: requirements-test.txt
       - run: pip install -r requirements-test.txt
-      - run: python -c "import homeassistant.const as c; print(c.__version__)"
+      - name: Pagina's van Home Assistant zelf, in de bijpassende versie
+        run: |
+          python -c "import homeassistant.const as c; print(c.__version__)"
+          pip install $(python - <<'EOF'
+          import json, pathlib, homeassistant.components as c
+          print(*json.loads((pathlib.Path(c.__path__[0]) / "frontend/manifest.json").read_text())["requirements"])
+          EOF
+          )
       - run: pytest -q
   hassfest:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: home-assistant/actions/hassfest@master
+  echt:
+    name: Echte Home Assistant
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Home Assistant starten
+        run: |
+          mkdir -p /tmp/ha && cp -r custom_components /tmp/ha/
+          docker run -d --name ha -p 8123:8123 -v /tmp/ha:/config ghcr.io/home-assistant/home-assistant:stable
+      - run: pip install playwright && playwright install --with-deps chromium
+      - run: python tests/browser.py
+      - if: always()
+        run: docker logs ha 2>&1 | grep -iE "bananabox|error" | tail -40
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: schermen
+          path: "*.png"
