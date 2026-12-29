@@ -9,9 +9,18 @@ import probatio as vol
 WALLS = ("n", "e", "s", "w")
 MAX_CM = 5000
 
-_CM = vol.All(vol.Coerce(int), vol.Range(min=0, max=MAX_CM))
-_SIZE = vol.All(vol.Coerce(int), vol.Range(min=1, max=MAX_CM))
-_ROOM_SIZE = vol.All(vol.Coerce(int), vol.Range(min=50, max=MAX_CM))
+
+
+def _hundredths(value: float) -> float:
+    """Op 0,1 mm afronden; hele centimeters blijven hele getallen."""
+    value = round(value, 2)
+    return int(value) if value == int(value) else value
+
+
+# Altijd centimeters. Met decimalen, want een inch is 2,54 cm.
+_CM = vol.All(vol.Coerce(float), vol.Range(min=0, max=MAX_CM), _hundredths)
+_SIZE = vol.All(vol.Coerce(float), vol.Range(min=0.1, max=MAX_CM), _hundredths)
+_ROOM_SIZE = vol.All(vol.Coerce(float), vol.Range(min=50, max=MAX_CM), _hundredths)
 _SUB_ID = vol.All(int, vol.Range(min=1, max=1_000_000))
 _ID = vol.All(str, vol.Match(r"^[0-9a-f]{32}$"))
 _NAME = vol.All(str, vol.Strip, vol.Length(min=1, max=60))
@@ -63,6 +72,31 @@ ITEM = vol.Schema(
     }
 )
 
+# Een balk loopt over de hele kamer: "x" van links naar rechts, "y" van boven naar beneden.
+# p = afstand vanaf de muur boven of links, h = hoever hij onder het plafond uitsteekt.
+BEAM = vol.Schema(
+    {
+        vol.Required("id"): _SUB_ID,
+        vol.Required("name"): _NAME,
+        vol.Required("dir"): vol.In(("x", "y")),
+        vol.Required("p"): _CM,
+        vol.Required("w"): _SIZE,
+        vol.Required("h"): _SIZE,
+    }
+)
+
+# x en y zijn het midden van de lamp, d de doorsnede, h hoever hij naar beneden hangt.
+LAMP = vol.Schema(
+    {
+        vol.Required("id"): _SUB_ID,
+        vol.Required("name"): _NAME,
+        vol.Required("x"): _CM,
+        vol.Required("y"): _CM,
+        vol.Required("d"): _SIZE,
+        vol.Required("h"): _CM,
+    }
+)
+
 ROOM = vol.Schema(
     {
         vol.Optional("id"): _ID,
@@ -81,6 +115,13 @@ ROOM = vol.Schema(
         vol.Optional("items", default=list): vol.All(
             [ITEM], vol.Length(max=200), _unique_ids
         ),
+        vol.Optional("beams", default=list): vol.All(
+            [BEAM], vol.Length(max=100), _unique_ids
+        ),
+        vol.Optional("lamps", default=list): vol.All(
+            [LAMP], vol.Length(max=100), _unique_ids
+        ),
+        vol.Optional("group", default=""): vol.All(str, vol.Strip, vol.Length(max=60)),
         vol.Optional("note", default=""): _NOTE,
     }
 )

@@ -68,6 +68,25 @@ async def test_save_conflict_reload(hass, entry, hass_ws_client) -> None:
     assert [r["name"] for r in store.async_view()["rooms"]] == ["Zitkamer"]
 
 
+async def test_ceiling_and_old_rooms(hass, entry, hass_ws_client) -> None:
+    """Balken, lampen en maten in inches; kamers van een oude versie blijven werken."""
+    client = await hass_ws_client(hass)
+    beam = {"id": 1, "name": "Balk 1", "dir": "y", "p": 100.33, "w": 7, "h": 18}
+    lamp = {"id": 1, "name": "Lamp 1", "x": 210, "y": 280, "d": 40, "h": 0}
+    new = room(beams=[beam], lamps=[lamp], group=" Schuur ")
+    saved = (await save(client, room=new))["result"]
+    assert (saved["beams"], saved["lamps"], saved["group"]) == ([beam], [lamp], "Schuur")
+    for wrong in ({"beams": [{**beam, "dir": "z"}]}, {"beams": [beam, beam]}, {"lamps": [{**lamp, "d": 0}]}):
+        assert (await save(client, room=room(**wrong)))["error"]["code"] == "invalid_format"
+    old = {key: value for key, value in saved.items() if key not in ("beams", "lamps", "group")}
+    store = HouseStore(hass)
+    await store._store.async_save({"rooms": {saved["id"]: old}, "finishes": {}})
+    await store.async_load()
+    loaded = store.async_view()["rooms"][0]
+    assert (loaded["beams"], loaded["lamps"], loaded["group"]) == ([], [], "")
+    assert loaded["W"] == 420
+
+
 async def test_live_updates(hass, entry, hass_ws_client) -> None:
     """Een ander toestel ziet de wijziging meteen."""
     first, second = await hass_ws_client(hass), await hass_ws_client(hass)

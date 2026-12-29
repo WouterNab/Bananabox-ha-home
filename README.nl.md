@@ -11,6 +11,8 @@ lichtknoppen, stopcontacten, verwarmingen, meubels, verf en behang.
   Verwarmingen, draaiende deuren en lichtknoppen tellen mee.
 - **Kamer** Meubels en verwarmingen op maat, met foto en notitie.
 - **Muren** Per muur wat waar zit, welke verf of welk behang erop zit en hoeveel je nodig hebt.
+- **Plafond** Waar de balken zitten, hoe ver uit elkaar en hoe laag, en waar de lampen hangen. Bij
+  een hoge kast telt dat allebei mee.
 - **Zoeken** Door het hele huis, bijvoorbeeld op kleurcode.
 
 ## Installeren
@@ -44,6 +46,11 @@ Iedereen die mag inloggen in Home Assistant kan ze bekijken en wijzigen. Foto's 
 telefoon verkleind; de locatie die in een foto kan zitten, gaat daarbij verloren.
 De integratie verwijderen laat de gegevens staan.
 
+## Centimeters of inches
+
+De pagina volgt de maten van je Home Assistant. Met het tandwiel bovenaan kies je zelf centimeters
+of inches; anderen houden hun eigen keuze.
+
 ## Talen
 
 Nederlands en Engels; de pagina volgt de taal van je Home Assistant-profiel. Een taal toevoegen:
@@ -53,4 +60,3 @@ vertaal de teksten en stuur een pull request. Laat wat tussen `{accolades}` staa
 ## Nog niet mogelijk
 
 Schuine wanden en L-vormige kamers. Verdeel zo'n kamer voorlopig in rechthoeken.
-Maten zijn altijd in centimeters; inches kunnen niet.
