@@ -18,14 +18,20 @@ wallpaper. Available in English and Dutch.
 
 Requires Home Assistant 2026.12 or newer. Make a backup first.
 
-1. Go to **Settings → Marketplace → Add from link** and paste
-   `https://github.com/WouterNab/bananabox-ha-home`, type **Integration**.
-2. Install **Bananabox Huis** and restart Home Assistant.
-3. Go to **Settings → Devices & services → Add integration** and choose **Bananabox Huis**.
-   The page then appears in the sidebar.
+1. Open the project in your Home Assistant, install **Bananabox Huis** and restart Home Assistant.
+
+   [![Open Bananabox Huis in the Marketplace of your Home Assistant](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=WouterNab&repository=Bananabox-ha-home&category=integration)
+
+2. Add the integration. The page then appears in the sidebar.
+
+   [![Add the Bananabox Huis integration to your Home Assistant](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=bananabox_home)
+
+If the buttons do not work, go to **Settings → Marketplace → Add from link** and paste
+`https://github.com/WouterNab/Bananabox-ha-home`, type **Integration**. After the restart, go to
+**Settings → Devices & services → Add integration** and choose **Bananabox Huis**.
 
 Without the Marketplace: copy `custom_components/bananabox_home` to `custom_components` in your
-Home Assistant folder, restart, and continue with step 3.
+Home Assistant folder, restart, and continue with step 2.
 
 ## Where is my data?
 

@@ -17,14 +17,21 @@ lichtknoppen, stopcontacten, verwarmingen, meubels, verf en behang.
 
 Nodig: Home Assistant 2026.12 of nieuwer. Maak eerst een back-up.
 
-1. Ga naar **Instellingen → Marketplace → Toevoegen via link** en plak
-   `https://github.com/WouterNab/bananabox-ha-home`, soort **Integratie**.
-2. Installeer **Bananabox Huis** en start Home Assistant opnieuw op.
-3. Ga naar **Instellingen → Apparaten & diensten → Integratie toevoegen** en kies
-   **Bananabox Huis**. De pagina staat daarna in de zijbalk.
+1. Open het project in je Home Assistant, installeer **Bananabox Huis** en start Home Assistant
+   opnieuw op.
+
+   [![Open Bananabox Huis in de Marketplace van je Home Assistant](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=WouterNab&repository=Bananabox-ha-home&category=integration)
+
+2. Voeg de integratie toe. De pagina staat daarna in de zijbalk.
+
+   [![Voeg de integratie Bananabox Huis toe aan je Home Assistant](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=bananabox_home)
+
+Werken de knoppen niet, ga dan naar **Instellingen → Marketplace → Toevoegen via link** en plak
+`https://github.com/WouterNab/Bananabox-ha-home`, soort **Integratie**. Ga na de herstart naar
+**Instellingen → Apparaten & diensten → Integratie toevoegen** en kies **Bananabox Huis**.
 
 Zonder Marketplace: kopieer de map `custom_components/bananabox_home` naar
-`custom_components` in je Home Assistant-map en ga verder bij stap 3 na een herstart.
+`custom_components` in je Home Assistant-map en ga verder bij stap 2 na een herstart.
 
 ## Waar staan je gegevens?
 
