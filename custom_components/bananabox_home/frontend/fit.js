@@ -3,6 +3,9 @@
 export const WALLS = ["n", "e", "s", "w"];
 export const OPPOSITE = { n: "s", s: "n", e: "w", w: "e" };
 export const MIN_WALK = 70;
+// Maten in inches worden centimeters met decimalen; kleiner dan dit telt niet als verschil.
+const EPS = 0.05;
+export const r2 = (n) => Math.round(n * 100) / 100;
 
 export const wallLength = (r, a) => (a === "n" || a === "s" ? r.W : r.L);
 export const roomDepth = (r, a) => (a === "n" || a === "s" ? r.L : r.W);
@@ -27,7 +30,27 @@ export function seenFrom(r, a, i) {
 }
 
 export const overlaps = (a, b) =>
-  a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.d && b.y < a.y + a.d;
+  a.x < b.x + b.w - EPS && b.x < a.x + a.w - EPS && a.y < b.y + b.d - EPS && b.y < a.y + a.d - EPS;
+
+// Balken lopen over de hele kamer: "x" van links naar rechts, "y" van boven naar beneden.
+export const beamSpan = (r, b) => (b.dir === "x" ? r.L : r.W);
+export const beamBox = (r, b) => (b.dir === "x" ? { x: 0, y: b.p, w: r.W, d: b.w } : { x: b.p, y: 0, w: b.w, d: r.L });
+export const lampBox = (l) => ({ x: l.x - l.d / 2, y: l.y - l.d / 2, w: l.d, d: l.d });
+// Hoogte onder de laagste balk, of null zonder balken.
+export const underBeams = (r) => (r.beams?.length ? r.H - Math.max(...r.beams.map((b) => b.h)) : null);
+
+// De ruimte tussen balken die dezelfde kant op lopen.
+export function beamGaps(r, dir) {
+  const list = (r.beams ?? []).filter((b) => b.dir === dir).sort((a, b) => a.p - b.p);
+  return list.slice(1).map((b, i) => ({ from: list[i].p + list[i].w, size: b.p - list[i].p - list[i].w })).filter((g) => g.size > EPS);
+}
+
+// Dezelfde balk nog een paar keer, met steeds dezelfde tussenruimte, zolang het past.
+export function repeatBeam(r, b, count, gap) {
+  const out = [];
+  for (let k = 1; k <= count && b.p + k * (b.w + gap) + b.w <= beamSpan(r, b) + EPS; k++) out.push({ ...b, p: r2(b.p + k * (b.w + gap)) });
+  return out;
+}
 
 // Alles waar een meubel van deze hoogte niet mag staan.
 export function obstacles(r, height, skip) {
@@ -35,9 +58,11 @@ export function obstacles(r, height, skip) {
   for (const o of r.open) {
     if (o.t === "deur")
       out.push({ name: o.name, kind: o.out ? "opening" : "swing", ...place(r, o.wall, o.u, o.w, o.out ? 5 : o.w) });
-    if (o.t === "knop" && height > o.lo)
+    if (o.t === "knop" && height > o.lo + EPS)
       out.push({ name: o.name, kind: "switch", ...place(r, o.wall, o.u, o.w, 2) });
   }
+  for (const b of r.beams ?? []) if (height > r.H - b.h + EPS) out.push({ name: b.name, kind: "beam", under: r.H - b.h, ...beamBox(r, b) });
+  for (const l of r.lamps ?? []) if (height > r.H - l.h + EPS) out.push({ name: l.name, kind: "lamp", under: r.H - l.h, ...lampBox(l) });
   return out;
 }
 
@@ -46,8 +71,8 @@ export function check(r, a, f) {
   const L = wallLength(r, a);
   const depth = roomDepth(r, a);
   const all = obstacles(r, f.h, f.rep);
-  const seen = all.map((o) => ({ ...seenFrom(r, a, o), name: o.name, kind: o.kind }));
-  const near = seen.filter((o) => o.v < f.d).sort((p, q) => p.u - q.u);
+  const seen = all.map((o) => ({ ...seenFrom(r, a, o), name: o.name, kind: o.kind, under: o.under }));
+  const near = seen.filter((o) => o.v < f.d - EPS && o.v + o.d > EPS).sort((p, q) => p.u - q.u);
   const gaps = [];
   let cursor = 0;
   for (const o of near) {
@@ -56,37 +81,38 @@ export function check(r, a, f) {
   }
   if (cursor < L) gaps.push([cursor, L]);
   const widest = Math.max(0, ...gaps.map((g) => g[1] - g[0]));
-  const usable = gaps.filter((g) => g[1] - g[0] >= f.w);
+  const usable = gaps.filter((g) => g[1] - g[0] >= f.w - EPS);
   const old = r.items.find((i) => i.id === f.rep) || null;
-  const fits = usable.length > 0 && f.d <= depth && f.h <= r.H;
+  const fits = usable.length > 0 && f.d <= depth + EPS && f.h <= r.H + EPS;
 
   let pos = f.pos;
-  if (pos == null || pos > L - f.w) {
+  if (pos == null || pos > L - f.w + EPS) {
     const seenOld = old && seenFrom(r, a, old);
     const want = seenOld ? seenOld.u + seenOld.w / 2 - f.w / 2 : (L - f.w) / 2;
     let best = want;
     let miss = Infinity;
     for (const g of usable) {
-      const p = clamp(want, g[0], g[1] - f.w);
+      const p = clamp(want, g[0], Math.max(g[0], g[1] - f.w));
       if (Math.abs(p - want) < miss) {
         miss = Math.abs(p - want);
         best = p;
       }
     }
-    pos = Math.round(clamp(best, 0, Math.max(0, L - f.w)));
+    pos = r2(clamp(best, 0, Math.max(0, L - f.w)));
   }
   const box = place(r, a, pos, f.w, f.d);
   const end = pos + f.w;
-  const spans = (o) => o.u < end && o.u + o.w > pos;
-  const left = pos - Math.max(0, ...near.filter((o) => o.u + o.w <= pos).map((o) => o.u + o.w));
-  const right = Math.min(L, ...near.filter((o) => o.u >= end).map((o) => o.u)) - end;
-  const walk = Math.min(depth, ...seen.filter((o) => spans(o) && o.v >= f.d).map((o) => o.v)) - f.d;
-  const onWall = r.open.filter((o) => o.wall === a && spans(o) && f.h > o.lo);
+  const spans = (o) => o.u < end - EPS && o.u + o.w > pos + EPS;
+  const left = pos - Math.max(0, ...near.filter((o) => o.u + o.w <= pos + EPS).map((o) => o.u + o.w));
+  const right = Math.min(L, ...near.filter((o) => o.u >= end - EPS).map((o) => o.u)) - end;
+  const walk = Math.min(depth, ...seen.filter((o) => o.under == null && spans(o) && o.v >= f.d - EPS).map((o) => o.v)) - f.d;
+  const onWall = r.open.filter((o) => o.wall === a && spans(o) && f.h > o.lo + EPS);
   return {
     L, pos, box, fits, widest, left, right, walk, old,
-    tooHigh: Math.max(0, f.h - r.H),
-    tooDeep: Math.max(0, f.d - depth),
+    tooHigh: f.h > r.H + EPS ? f.h - r.H : 0,
+    tooDeep: f.d > depth + EPS ? f.d - depth : 0,
     hits: all.filter((o) => overlaps(box, o)),
+    above: near.filter((o) => o.under != null),
     switches: near.filter((o) => o.kind === "switch"),
     window: onWall.find((o) => o.t === "raam") || null,
     behind: onWall.filter((o) => o.t === "stop" || o.t === "tv"),
@@ -99,7 +125,7 @@ export function throughDoors(r, f) {
   const [a, b] = [f.w, f.d, f.h].sort((p, q) => p - q);
   return r.open
     .filter((o) => o.t === "deur")
-    .map((o) => ({ name: o.name, w: o.w, h: o.hi - o.lo, ok: a <= Math.min(o.w, o.hi - o.lo) && b <= Math.max(o.w, o.hi - o.lo) }));
+    .map((o) => ({ name: o.name, w: o.w, h: o.hi - o.lo, ok: a <= Math.min(o.w, o.hi - o.lo) + EPS && b <= Math.max(o.w, o.hi - o.lo) + EPS }));
 }
 
 // Muuroppervlak in m², zonder ramen en deuren.
@@ -111,27 +137,41 @@ export const paintLitres = (area, f) => (area * f.coats) / f.coverage;
 // Aantal rollen: hele banen, 10 cm snijverlies, naar boven afgerond op de patroonherhaling. null = baan langer dan de rol.
 export function rolls(r, walls, f) {
   let drop = r.H + 10;
-  if (f.repeat > 0) drop = Math.ceil(drop / f.repeat) * f.repeat;
-  const perRoll = Math.floor(f.roll_l / drop);
-  const strips = walls.reduce((s, a) => s + Math.ceil(wallLength(r, a) / f.roll_w), 0);
+  if (f.repeat > 0) drop = Math.ceil(drop / f.repeat - 1e-3) * f.repeat;
+  const perRoll = Math.floor(f.roll_l / drop + 1e-3);
+  const strips = walls.reduce((s, a) => s + Math.ceil(wallLength(r, a) / f.roll_w - 1e-3), 0);
   return perRoll ? Math.ceil(strips / perRoll) : null;
 }
 
 export function keepItem(r, i) {
-  i.w = clamp(i.w, 1, r.W);
-  i.d = clamp(i.d, 1, r.L);
-  i.h = clamp(i.h, 1, r.H);
-  i.x = clamp(Math.round(i.x), 0, r.W - i.w);
-  i.y = clamp(Math.round(i.y), 0, r.L - i.d);
+  i.w = clamp(i.w, 0.1, r.W);
+  i.d = clamp(i.d, 0.1, r.L);
+  i.h = clamp(i.h, 0.1, r.H);
+  i.x = clamp(r2(i.x), 0, r.W - i.w);
+  i.y = clamp(r2(i.y), 0, r.L - i.d);
 }
 
 export function keepOpening(r, o) {
   const L = wallLength(r, o.wall);
-  o.w = clamp(o.w, 1, L);
-  const h = clamp(o.hi - o.lo, 1, r.H);
-  o.u = clamp(Math.round(o.u), 0, L - o.w);
-  o.lo = o.t === "deur" ? 0 : clamp(Math.round(o.lo), 0, r.H - h);
-  o.hi = o.lo + h;
+  o.w = clamp(o.w, 0.1, L);
+  const h = clamp(o.hi - o.lo, 0.1, r.H);
+  o.u = clamp(r2(o.u), 0, L - o.w);
+  o.lo = o.t === "deur" ? 0 : clamp(r2(o.lo), 0, r.H - h);
+  o.hi = r2(o.lo + h);
+}
+
+export function keepBeam(r, b) {
+  const span = beamSpan(r, b);
+  b.w = clamp(b.w, 0.1, span);
+  b.h = clamp(b.h, 0.1, r.H - 1);
+  b.p = clamp(r2(b.p), 0, r2(span - b.w));
+}
+
+export function keepLamp(r, l) {
+  l.d = clamp(l.d, 0.1, Math.min(r.W, r.L));
+  l.h = clamp(l.h, 0, r.H - 1);
+  l.x = clamp(r2(l.x), 0, r.W);
+  l.y = clamp(r2(l.y), 0, r.L);
 }
 
 // Kamer groter of kleiner: wat tegen de rechter- of ondermuur staat, blijft daar staan.
@@ -144,4 +184,6 @@ export function resizeRoom(r, key, value) {
   r[key] = value;
   for (const i of r.items) keepItem(r, i);
   for (const o of r.open) keepOpening(r, o);
+  for (const b of r.beams ?? []) keepBeam(r, b);
+  for (const l of r.lamps ?? []) keepLamp(r, l);
 }

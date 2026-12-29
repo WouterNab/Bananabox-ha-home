@@ -69,3 +69,48 @@ test("kamer vergroten houdt meubels tegen de muur", () => {
   assert.equal(r.items[0].x + r.items[0].w, 300);
   assert.ok(r.open[0].u + r.open[0].w <= 300);
 });
+
+const beam = (id, p, more = {}) => ({ id, name: `Balk ${id}`, dir: "y", p, w: 7, h: 18, ...more });
+
+test("hoge kast tussen of onder de balken", () => {
+  const r = room({ beams: [beam(1, 100), beam(2, 160), beam(3, 300)] });
+  assert.equal(F.check(r, "n", f(420, 40, 242)).fits, true); // onderkant balk op 242
+  const k = F.check(r, "n", f(134, 40, 243));
+  assert.equal(k.fits, false);
+  assert.equal(k.widest, 133);
+  assert.equal(k.above.length, 3);
+  assert.equal(F.check(r, "n", f(133, 40, 243)).fits, true);
+  assert.equal(F.check(r, "w", f(200, 100, 250)).fits, true); // evenwijdig aan de balk
+  assert.equal(F.check(r, "w", f(200, 101, 250)).fits, false);
+  assert.equal(F.check(r, "n", f(133, 40, 243)).walk, 520); // een balk staat niet in de loop
+  assert.equal(F.underBeams(r), 242);
+  assert.equal(F.underBeams(room()), null);
+});
+test("lamp boven een kast", () => {
+  const r = room({ lamps: [{ id: 1, name: "Lamp", x: 210, y: 30, d: 40, h: 80 }, { id: 2, name: "Plafonnière", x: 50, y: 20, d: 40, h: 0 }] });
+  assert.equal(F.check(r, "n", f(420, 40, 180)).fits, true);
+  assert.equal(F.check(r, "n", f(191, 40, 181)).fits, false);
+  assert.equal(F.check(r, "n", f(190, 40, 260)).fits, true);
+});
+test("ruimte tussen balken en balken herhalen", () => {
+  const r = room({ beams: [beam(2, 160), beam(1, 100), beam(3, 50, { dir: "x" })] });
+  assert.deepEqual(F.beamGaps(r, "y"), [{ from: 107, size: 53 }]);
+  assert.deepEqual(F.beamGaps(r, "x"), []);
+  assert.deepEqual(F.repeatBeam(r, beam(1, 100), 10, 93).map((b) => b.p), [200, 300, 400]);
+  assert.equal(F.repeatBeam(r, beam(1, 100), 2, 93).length, 2);
+});
+test("inches: precies passend blijft passen", () => {
+  const inch = (n) => F.r2(n * 2.54);
+  for (let gap = 20; gap < 90; gap += 0.5) {
+    const r = room({ W: inch(gap + 33), items: [{ id: 1, name: "Kast", x: F.r2(inch(gap + 33) - inch(33)), y: 0, w: inch(33), d: 40, h: 100 }] });
+    assert.equal(F.check(r, "n", f(inch(gap), 40, 50)).fits, true, String(gap));
+    assert.equal(F.check(r, "n", f(inch(gap), 40, 50)).hits.length, 0, String(gap));
+    assert.equal(F.check(r, "n", f(inch(gap + 0.5), 40, 50)).fits, false, String(gap));
+  }
+});
+test("kleinere kamer houdt balken en lampen binnen", () => {
+  const r = room({ beams: [beam(1, 410)], lamps: [{ id: 1, name: "Lamp", x: 400, y: 100, d: 40, h: 50 }] });
+  F.resizeRoom(r, "W", 300);
+  assert.equal(r.beams[0].p, 293);
+  assert.equal(r.lamps[0].x, 300);
+});

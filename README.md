@@ -8,10 +8,12 @@
 your home: rooms, walls, doors, windows, light switches, sockets, radiators, furniture, paint and
 wallpaper. Available in English and Dutch.
 
-- **Does it fit?** Enter the size of a piece of furniture while you are in the shop and see whether
+- **Fits?** Enter the size of a piece of furniture while you are in the shop and see whether
   it fits. Radiators, door swings and light switches are taken into account.
 - **Room** Furniture and radiators to scale, with a photo and a note.
 - **Walls** What is where on each wall, which paint or wallpaper is on it and how much you need.
+- **Ceiling** Where the beams are, how far apart and how low, and where the lamps hang. A tall cabinet
+  is checked against both.
 - **Search** Through the whole house, for example by colour code.
 
 ## Installation
@@ -44,6 +46,11 @@ Everyone who can log in to your Home Assistant can view and change the data. Pho
 your phone before uploading, which also removes any location stored in them. Removing the
 integration leaves the data in place.
 
+## Centimetres or inches
+
+The page uses the unit system of your Home Assistant. Tap the cog at the top to choose centimetres
+or inches for yourself; others keep their own choice.
+
 ## Languages
 
 The page follows the language of your Home Assistant profile and falls back to English. To add a
@@ -53,4 +60,3 @@ translate the texts and open a pull request. Leave anything in `{braces}` unchan
 ## Not supported yet
 
 - Sloped walls and L-shaped rooms. Split such a room into rectangles for now.
-- Inches. All sizes are in centimetres.

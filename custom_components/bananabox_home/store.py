@@ -54,6 +54,9 @@ class HouseStore:
         if stored := await self._store.async_load():
             for kind in KINDS:
                 self._data[kind] = dict(stored.get(kind, {}))
+        for room_id, room in self._data["rooms"].items():
+            # Kamers van voor versie 0.3.0 hebben deze velden nog niet.
+            self._data["rooms"][room_id] = {"beams": [], "lamps": [], "group": "", **room}
         await self.hass.async_add_executor_job(self._clean_photos, self._photos_used())
 
     @callback
